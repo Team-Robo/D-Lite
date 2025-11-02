@@ -1,7 +1,23 @@
 cmake_minimum_required(VERSION 2.8.3)
 project(srl_dstar_lite)
 
-ADD_DEFINITIONS(-std=c++11) # C++ 11 is required
+ADD_DEFINITIONS(-std=c++17) # C++ 17 is required
+
+# Ensure modern C++ standard is requested in a way CMake understands.
+# This helps other packages in the workspace that rely on the cache/flags
+# (forces the cache entries so later packages see the setting).
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+# Force the compiler flag in the cache as a fallback for packages that don't
+# use CMAKE_CXX_STANDARD properly. Also silence deprecated-header warnings.
+if(NOT "${CMAKE_CXX_FLAGS}" MATCHES "-std=c\\+\\+17")
+  set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -std=c++17 -Wno-deprecated" CACHE STRING "Default C++ flags" FORCE)
+endif()
+
+# Also add compile options for targets created in this file.
+add_compile_options(-std=c++17 -Wno-deprecated)
 
 find_package(catkin REQUIRED COMPONENTS
   geometry_msgs

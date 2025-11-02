@@ -14,7 +14,7 @@ D* Lite is an incremental search algorithm introduced by Koenig & Likhachev (200
 - ROS navigation stack (nav_core and move_base)
 - Eigen3 (libeigen3-dev)
 - Boost >= 1.46
-- C++11 or later (configured via the package CMakeLists)
+- C++17 or later (configured via the package CMakeLists)
 
 Install system dependencies (example)
 - Replace $ROS_DISTRO with your ROS distribution (e.g., noetic, melodic)
