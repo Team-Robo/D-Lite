@@ -34,7 +34,6 @@ find_package(catkin REQUIRED COMPONENTS
 
 find_package(cmake_modules REQUIRED)
 
-find_package(Eigen3 REQUIRED)
 FIND_PACKAGE(Boost REQUIRED)
 
 catkin_package(
