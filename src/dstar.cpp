@@ -125,7 +125,8 @@ void Dstar::init(int sX, int sY, int gX, int gY)
 void Dstar::makeNewCell(state u)
 {
 
-  if (cellHash.find(u) != cellHash.end())
+  ds_ch::iterator it = cellHash.find(u);
+  if (it != cellHash.end())
     return;
 
   cellInfo tmp;
@@ -141,9 +142,10 @@ void Dstar::makeNewCell(state u)
 double Dstar::getG(state u)
 {
 
-  if (cellHash.find(u) == cellHash.end())
+  ds_ch::iterator it = cellHash.find(u);
+  if (it == cellHash.end())
     return heuristic(u, s_goal);
-  return cellHash[u].g;
+  return it->second.g;
 }
 
 /* double Dstar::getRHS(state u)
@@ -156,9 +158,10 @@ double Dstar::getRHS(state u)
   if (u == s_goal)
     return 0;
 
-  if (cellHash.find(u) == cellHash.end())
+  ds_ch::iterator it = cellHash.find(u);
+  if (it == cellHash.end())
     return heuristic(u, s_goal);
-  return cellHash[u].rhs;
+  return it->second.rhs;
 }
 
 /* void Dstar::setG(state u, double g)
@@ -336,11 +339,8 @@ void Dstar::insert(state u)
   u = calculateKey(u);
   cur = openHash.find(u);
   csum = keyHashCode(u);
-  // return if cell is already in list. TODO: this should be
-  // uncommented except it introduces a bug, I suspect that there is a
-  // bug somewhere else and having duplicates in the openList queue
-  // hides the problem...
-  // if ((cur != openHash.end()) && (close(csum,cur->second))) return;
+  // Return if cell is already in list with same key to avoid duplicates
+  if ((cur != openHash.end()) && (close(csum,cur->second))) return;
 
   openHash[u] = csum;
   openList.push(u);
@@ -410,9 +410,10 @@ double Dstar::cost(state a, state b)
   if (xd + yd > 1)
     scale = M_SQRT2;
 
-  if (cellHash.count(a) == 0)
+  ds_ch::iterator it = cellHash.find(a);
+  if (it == cellHash.end())
     return scale * C1;
-  return scale * cellHash[a].cost;
+  return scale * it->second.cost;
 }
 /* void Dstar::updateCell(int x, int y, double val)
  * --------------------------

@@ -492,19 +492,18 @@ int SrlDstarLite::plan(std::vector< geometry_msgs::PoseStamped >& grid_plan, geo
   {
     // DunYan: Only update changed cells
     ROS_DEBUG("Incrementally updating changed costmap cells");
-    int changed_cells = 0;
+    const unsigned char* grid_ptr = grid;
+    unsigned char* last_ptr = last_costmap_.data();
+    
     for (int y = 0; y < ny_cells; y++)
     {
-      const size_t row_base = static_cast<size_t>(y) * static_cast<size_t>(nx_cells);
-      for (int x = 0; x < nx_cells; x++)
+      for (int x = 0; x < nx_cells; x++, grid_ptr++, last_ptr++)
       {
-        const size_t index = row_base + static_cast<size_t>(x); // get the current cell index
-        const unsigned char new_cost = grid[index];
-        if (new_cost == last_costmap_[index])
+        const unsigned char new_cost = *grid_ptr;
+        if (new_cost == *last_ptr)
           continue;
 
-        changed_cells++;
-        last_costmap_[index] = new_cost;
+        *last_ptr = new_cost;
         const double c = static_cast<double>(new_cost);
 
         if (c >= COST_POSSIBLY_CIRCUMSCRIBED)
@@ -515,7 +514,6 @@ int SrlDstarLite::plan(std::vector< geometry_msgs::PoseStamped >& grid_plan, geo
           dstar_planner_->updateCell(x, y, c);
       }
     }
-    ROS_INFO("Updated %d changed cells in D* Lite", changed_cells);
   }
 
   // /// Update Cell Costs in the dstar_planner, the cell is updated
