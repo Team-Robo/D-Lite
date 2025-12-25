@@ -264,6 +264,10 @@ public:
   bool SMOOTHING_ON_;
 
   bool SHORTCUTTING_ON_;
+
+  // DunYan: Cache the last costmap values so we can update only changed cells
+  std::vector< unsigned char > last_costmap_;
+  bool have_last_costmap_ = false;
 };
 }
 

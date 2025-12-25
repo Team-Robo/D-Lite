@@ -129,9 +129,6 @@ void SrlDstarLite::setGoal(double x, double y, double theta, double toll, std::s
   this->toll_goal_ = toll;
   this->goal_init_ = true;
 
-  ROS_WARN("GOAL SET!!");
-  ROS_WARN("GOAL SET!!");
-  ROS_WARN("GOAL SET!!");
   goal_pose_.position.x = result.getOrigin().x();
   goal_pose_.position.y = result.getOrigin().y();
   goal_pose_.position.z = result.getOrigin().z();
@@ -435,6 +432,7 @@ double SrlDstarLite::getFootPrintCost(double x_bot, double y_bot, double orient_
 int SrlDstarLite::plan(std::vector< geometry_msgs::PoseStamped >& grid_plan, geometry_msgs::PoseStamped& start)
 {
   /// TODO plan using the D* Lite Object
+  ROS_DEBUG("D* Lite Planner: plan() method called");
 
   /// 0. Setting Start and Goal points
   /// start
@@ -453,29 +451,67 @@ int SrlDstarLite::plan(std::vector< geometry_msgs::PoseStamped >& grid_plan, geo
   dstar_planner_->updateGoal(goal_mx, goal_my);
 
   /// 1.Update Planner costs
-  int nx_cells, ny_cells;
-  nx_cells = costmap_->getSizeInCellsX();
-  ny_cells = costmap_->getSizeInCellsY();
+  const int nx_cells = static_cast<int>(costmap_->getSizeInCellsX()); // get number of cells in x direction
+  const int ny_cells = static_cast<int>(costmap_->getSizeInCellsY()); // get number of cells in y direction
   ROS_DEBUG("Update cell costs");
 
-  unsigned char* grid = costmap_->getCharMap();
-  for (int x = 0; x < (int)costmap_->getSizeInCellsX(); x++)
+  unsigned char* grid = costmap_->getCharMap(); // get the costmap grid, cost values for each cell
+  const size_t grid_size = static_cast<size_t>(nx_cells) * static_cast<size_t>(ny_cells);
+  ROS_DEBUG("Costmap size: %d x %d ", nx_cells, ny_cells);
+
+  // DunYan: have_last_costmap_ = false at initialization
+  // this is the first time we feed costmap to d*lite 
+  if (!have_last_costmap_ || last_costmap_.size() != grid_size)
   {
-    for (int y = 0; y < (int)costmap_->getSizeInCellsY(); y++)
+    ROS_DEBUG("First time feeding costmap to D* Lite, or costmap size changed, feeding all cells");
+    
+    // Reinitialize D* Lite with the actual costmap dimensions
+    ROS_INFO("Reinitializing D* Lite with dimensions: %d x %d", nx_cells, ny_cells);
+    dstar_planner_->init(0, 0, nx_cells, ny_cells);
+    
+    last_costmap_.assign(grid, grid + grid_size);
+    have_last_costmap_ = true;
+
+    for (int y = 0; y < ny_cells; y++)
     {
-      int index = costmap_->getIndex(x, y);
-
-      double c = (double)grid[index];
-
-      if (c >= COST_POSSIBLY_CIRCUMSCRIBED)
-        dstar_planner_->updateCell(x, y, -1);
-      else if (c == costmap_2d::FREE_SPACE)
+      for (int x = 0; x < nx_cells; x++)
       {
-        dstar_planner_->updateCell(x, y, 1);
+        const int index = y * nx_cells + x;
+        const double c = static_cast< double >(grid[index]);
+
+        if (c >= COST_POSSIBLY_CIRCUMSCRIBED)
+          dstar_planner_->updateCell(x, y, -1);
+        else if (c == costmap_2d::FREE_SPACE)
+          dstar_planner_->updateCell(x, y, 1);
+        else
+          dstar_planner_->updateCell(x, y, c);
       }
-      else
+    }
+  }
+  else
+  {
+    // DunYan: Only update changed cells
+    ROS_DEBUG("Incrementally updating changed costmap cells");
+    const unsigned char* grid_ptr = grid;
+    unsigned char* last_ptr = last_costmap_.data();
+    
+    for (int y = 0; y < ny_cells; y++)
+    {
+      for (int x = 0; x < nx_cells; x++, grid_ptr++, last_ptr++)
       {
-        dstar_planner_->updateCell(x, y, c);
+        const unsigned char new_cost = *grid_ptr;
+        if (new_cost == *last_ptr)
+          continue;
+
+        *last_ptr = new_cost;
+        const double c = static_cast<double>(new_cost);
+
+        if (c >= COST_POSSIBLY_CIRCUMSCRIBED)
+          dstar_planner_->updateCell(x, y, -1);
+        else if (c == costmap_2d::FREE_SPACE)
+          dstar_planner_->updateCell(x, y, 1);
+        else
+          dstar_planner_->updateCell(x, y, c);
       }
     }
   }
@@ -497,12 +533,12 @@ int SrlDstarLite::plan(std::vector< geometry_msgs::PoseStamped >& grid_plan, geo
   //         }
   // }
 
-  ROS_DEBUG("Replan");
+  ROS_DEBUG("D* Lite: Starting replan...");
   /// dstar_planner_->draw();
   /// 2. Plannig using D* Lite
   dstar_planner_->replan();
 
-  ROS_DEBUG("Get Path");
+  ROS_DEBUG("D* Lite: Getting path...");
   /// 3. Get Path
   list< state > path_to_shortcut = dstar_planner_->getPath();
 
@@ -566,13 +602,16 @@ int SrlDstarLite::plan(std::vector< geometry_msgs::PoseStamped >& grid_plan, geo
 
   if (path.size() > 0)
   {
-
+    ROS_INFO("D* Lite: Path found with %lu waypoints, publishing...", path.size());
     publishPath(grid_plan);
 
     return true;
   }
   else
+  {
+    ROS_WARN("D* Lite: No path found!");
     return false;
+  }
 }
 
 /// ==================================================================================
@@ -587,7 +626,7 @@ bool SrlDstarLite::makePlan(const geometry_msgs::PoseStamped& start, const geome
   if (this->initialized_)
   {
 
-    ROS_DEBUG("Setting Goal");
+    ROS_DEBUG("makePlan called - Setting Goal");
     this->setGoal((double)goal.pose.position.x, (double)goal.pose.position.y, (double)tf::getYaw(goal.pose.orientation),
                   toll_goal_, goal.header.frame_id);
     /// Grid Planning
@@ -674,6 +713,10 @@ void SrlDstarLite::initialize(std::string name, costmap_2d::Costmap2DROS* costma
     ROS_INFO("SrlDstarLite ŝtart initializing");
 
     listener = new tf::TransformListener();
+
+    // Reset incremental-update cache (costmap size can change between runs).
+    have_last_costmap_ = false;
+    last_costmap_.clear();
 
   costmap_ros_ = costmap_ros;
 
