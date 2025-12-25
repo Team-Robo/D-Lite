@@ -34,7 +34,7 @@ find_package(catkin REQUIRED COMPONENTS
 
 find_package(cmake_modules REQUIRED)
 
-FIND_PACKAGE(Eigen REQUIRED)
+find_package(Eigen3 REQUIRED)
 FIND_PACKAGE(Boost REQUIRED)
 
 catkin_package(
@@ -75,11 +75,8 @@ set(SOURCES
 
 # Plugin
 add_library(srl_dstar_lite  ${SOURCES_RRT} ${SOURCES})
-
 target_link_libraries(srl_dstar_lite ${catkin_LIBRARIES} ${BOOST_LIBRARIES} )
-
 add_dependencies(srl_dstar_lite srl_dstar_lite_gencfg ${catkin_EXPORTED_TARGETS})
-
 add_dependencies(srl_dstar_lite nav_msgs_gencpp)
 
 

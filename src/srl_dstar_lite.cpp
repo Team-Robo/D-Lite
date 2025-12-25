@@ -453,29 +453,58 @@ int SrlDstarLite::plan(std::vector< geometry_msgs::PoseStamped >& grid_plan, geo
   dstar_planner_->updateGoal(goal_mx, goal_my);
 
   /// 1.Update Planner costs
-  int nx_cells, ny_cells;
-  nx_cells = costmap_->getSizeInCellsX();
-  ny_cells = costmap_->getSizeInCellsY();
+  const int nx_cells = static_cast<int>(costmap_->getSizeInCellsX()); // get number of cells in x direction
+  const int ny_cells = static_cast<int>(costmap_->getSizeInCellsY()); // get number of cells in y direction
   ROS_DEBUG("Update cell costs");
 
-  unsigned char* grid = costmap_->getCharMap();
-  for (int x = 0; x < (int)costmap_->getSizeInCellsX(); x++)
+  unsigned char* grid = costmap_->getCharMap(); // get the costmap grid, cost values for each cell
+  const size_t grid_size = static_cast<size_t>(nx_cells) * static_cast<size_t>(ny_cells);
+
+  // DunYan: have_last_costmap_ = false at initialization
+  // this is the first time we feed costmap to d*lite 
+  if (!have_last_costmap_ || last_costmap_.size() != grid_size)
   {
-    for (int y = 0; y < (int)costmap_->getSizeInCellsY(); y++)
+    last_costmap_.assign(grid, grid + grid_size);
+    have_last_costmap_ = true;
+
+    for (int y = 0; y < ny_cells; y++)
     {
-      int index = costmap_->getIndex(x, y);
-
-      double c = (double)grid[index];
-
-      if (c >= COST_POSSIBLY_CIRCUMSCRIBED)
-        dstar_planner_->updateCell(x, y, -1);
-      else if (c == costmap_2d::FREE_SPACE)
+      for (int x = 0; x < nx_cells; x++)
       {
-        dstar_planner_->updateCell(x, y, 1);
+        const int index = y * nx_cells + x;
+        const double c = static_cast< double >(grid[index]);
+
+        if (c >= COST_POSSIBLY_CIRCUMSCRIBED)
+          dstar_planner_->updateCell(x, y, -1);
+        else if (c == costmap_2d::FREE_SPACE)
+          dstar_planner_->updateCell(x, y, 1);
+        else
+          dstar_planner_->updateCell(x, y, c);
       }
-      else
+    }
+  }
+  else
+  {
+    // DunYan: Only update changed cells
+    for (int y = 0; y < ny_cells; y++)
+    {
+      const size_t row_base = static_cast<size_t>(y) * static_cast<size_t>(nx_cells);
+      for (int x = 0; x < nx_cells; x++)
       {
-        dstar_planner_->updateCell(x, y, c);
+        const size_t index = row_base + static_cast<size_t>(x); // get the current cell index
+        const unsigned char new_cost = grid[index];
+        if (new_cost == last_costmap_[index])
+          continue;
+
+        last_costmap_[index] = new_cost;
+        const double c = static_cast<double>(new_cost);
+
+        if (c >= COST_POSSIBLY_CIRCUMSCRIBED)
+          dstar_planner_->updateCell(x, y, -1);
+        else if (c == costmap_2d::FREE_SPACE)
+          dstar_planner_->updateCell(x, y, 1);
+        else
+          dstar_planner_->updateCell(x, y, c);
       }
     }
   }
@@ -674,6 +703,10 @@ void SrlDstarLite::initialize(std::string name, costmap_2d::Costmap2DROS* costma
     ROS_INFO("SrlDstarLite ŝtart initializing");
 
     listener = new tf::TransformListener();
+
+    // Reset incremental-update cache (costmap size can change between runs).
+    have_last_costmap_ = false;
+    last_costmap_.clear();
 
   costmap_ros_ = costmap_ros;
 
