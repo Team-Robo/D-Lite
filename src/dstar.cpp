@@ -39,27 +39,16 @@ Dstar::Dstar()
   C1 = 1;           // cost of an unseen cell
 }
 
-/* float Dstar::keyHashCode(state u)
- * --------------------------
- * Returns the key hash code for the state u, this is used to compare
- * a state that have been updated
- */
-float Dstar::keyHashCode(state u) { return (float)(u.k.first + 1193 * u.k.second); }
 
-/* bool Dstar::isValid(state u)
- * --------------------------
- * Returns true if state u is on the open list or not by checking if
- * it is in the hash table.
- */
+
+// Updated: isValid now checks both parts of the key for exactness
 bool Dstar::isValid(state u)
 {
-
   ds_oh::iterator cur = openHash.find(u);
   if (cur == openHash.end())
     return false;
-  if (!close(keyHashCode(u), cur->second))
-    return false;
-  return true;
+  // Compare both parts of the key (k1, k2)
+  return (close(u.k.first, cur->second.first) && close(u.k.second, cur->second.second));
 }
 
 /* void Dstar::getPath()
@@ -338,26 +327,26 @@ void Dstar::insert(state u)
 
   u = calculateKey(u);
   cur = openHash.find(u);
-  csum = keyHashCode(u);
-  // Return if cell is already in list with same key to avoid duplicates
-  if ((cur != openHash.end()) && (close(csum,cur->second))) return;
-
-  openHash[u] = csum;
+  // Updated: insert prevents duplicates and updates key as needed
+  u = calculateKey(u);
+  if (cur != openHash.end()) {
+    if (close(u.k.first, cur->second.first) && close(u.k.second, cur->second.second)) {
+      return;
+    }
+    // Update the key in the map; old node in queue will be skipped by isValid
+    cur->second = u.k;
+  } else {
+    openHash[u] = u.k;
+  }
   openList.push(u);
 }
 
-/* void Dstar::remove(state u)
- * --------------------------
- * Removes state u from openHash. The state is removed from the
- * openList lazilily (in replan) to save computation.
- */
-void Dstar::remove(state u)
-{
 
-  ds_oh::iterator cur = openHash.find(u);
-  if (cur == openHash.end())
-    return;
-  openHash.erase(cur);
+// Added: getCellCost helper for optimization
+double Dstar::getCellCost(int x, int y) {
+    state u; u.x = x; u.y = y;
+    if (cellHash.find(u) == cellHash.end()) return C1; // Default cost
+    return cellHash[u].cost;
 }
 
 /* double Dstar::trueDist(state a, state b)

@@ -32,12 +32,8 @@
         <!-- <param name="base_local_planner" value="waypoint_follower/WaypointFollowerPlugin"/> -->
         <param name="base_local_planner" value="eband_local_planner/EBandPlannerROS"/> 
         <!-- <param name="base_local_planner" value="waypoint_follower/WaypointFollowerPlugin"/>
-        <!-- <param name="base_local_planner" value="srl_local_planner/srl_local_plannerPlugin" /> -->
+        <param name="base_local_planner" value="srl_local_planner/srl_local_plannerPlugin" />
         <param name="base_global_planner" value="srl_dstar_lite/SrlDstarLiteROS"/>
-
-
-        <!--  <param name="base_local_planner" value="srl_local_planner/srl_local_plannerPlugin"/> -->
-
 
         <!-- <rosparam file="$(find pedsim_2dnav)/config/dwa_local_planner_params.yaml" command="load" ns="DWAPlannerROS" /> -->
 

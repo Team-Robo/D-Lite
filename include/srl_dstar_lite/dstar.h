@@ -20,7 +20,7 @@
 #ifndef DSTAR_H
 #define DSTAR_H
 
-#include <ext/hash_map>
+#include <unordered_map>
 #include <list>
 #include <math.h>
 #include <queue>
@@ -89,12 +89,11 @@ public:
 };
 
 typedef priority_queue< state, vector< state >, greater< state > > ds_pq;
-typedef hash_map< state, cellInfo, state_hash, equal_to< state > > ds_ch;
-typedef hash_map< state, float, state_hash, equal_to< state > > ds_oh;
+typedef std::unordered_map< state, cellInfo, state_hash > ds_ch;
+typedef std::unordered_map< state, std::pair<double, double>, state_hash > ds_oh;
 
 class Dstar
 {
-
 public:
   Dstar();
   void init(int sX, int sY, int gX, int gY);
@@ -104,12 +103,12 @@ public:
   bool replan();
   void draw();
   void drawCell(state s, float z);
-
   list< state > getPath();
+  // Optimization helper
+  double getCellCost(int x, int y);
 
 private:
   list< state > path;
-
   double C1;
   double k_m;
   state s_start, s_goal, s_last;
@@ -129,7 +128,6 @@ private:
   int computeShortestPath();
   void updateVertex(state u);
   void insert(state u);
-  void remove(state u);
   double trueDist(state a, state b);
   double heuristic(state a, state b);
   state calculateKey(state u);
@@ -138,7 +136,6 @@ private:
   double cost(state a, state b);
   bool occupied(state u);
   bool isValid(state u);
-  float keyHashCode(state u);
 };
 
 #endif
