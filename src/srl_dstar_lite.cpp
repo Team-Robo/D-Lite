@@ -26,7 +26,6 @@ using namespace std;
 using namespace base_local_planner;
 
 // extern Config config;
-tf::TransformListener* listener;
 
 namespace srl_dstar_lite
 {
@@ -48,9 +47,9 @@ geometry_msgs::PoseStamped SrlDstarLite::transformPose(geometry_msgs::PoseStampe
   {
 
     // will transform data in the goal_frame into the costmap_frame_
-    listener->waitForTransform(costmap_frame_, init_pose.header.frame_id, ros::Time::now(), ros::Duration(0.20));
+    listener_->waitForTransform(costmap_frame_, init_pose.header.frame_id, ros::Time(0), ros::Duration(0.20));
 
-    listener->lookupTransform(costmap_frame_, init_pose.header.frame_id, ros::Time::now(), transform);
+    listener_->lookupTransform(costmap_frame_, init_pose.header.frame_id, ros::Time(0), transform);
   }
   catch (tf::TransformException)
   {
@@ -99,9 +98,9 @@ void SrlDstarLite::setGoal(double x, double y, double theta, double toll, std::s
   {
 
     // will transform data in the goal_frame into the costmap_frame_
-    listener->waitForTransform(costmap_frame_, goal_frame, ros::Time::now(), ros::Duration(0.20));
+    listener_->waitForTransform(costmap_frame_, goal_frame, ros::Time(0), ros::Duration(0.20));
 
-    listener->lookupTransform(costmap_frame_, goal_frame, ros::Time::now(), transform);
+    listener_->lookupTransform(costmap_frame_, goal_frame, ros::Time(0), transform);
   }
   catch (tf::TransformException)
   {
@@ -435,47 +434,59 @@ double SrlDstarLite::getFootPrintCost(double x_bot, double y_bot, double orient_
 int SrlDstarLite::plan(std::vector< geometry_msgs::PoseStamped >& grid_plan, geometry_msgs::PoseStamped& start)
 {
   /// TODO plan using the D* Lite Object
-
+  
   /// 0. Setting Start and Goal points
   /// start
-  unsigned int start_mx;
-  unsigned int start_my;
+  unsigned int start_mx, start_my;
   double start_x = start.pose.position.x;
   double start_y = start.pose.position.y;
   costmap_->worldToMap(start_x, start_y, start_mx, start_my);
   ROS_DEBUG("Update Start Point %f %f to %d %d", start_x, start_y, start_mx, start_my);
   dstar_planner_->updateStart(start_mx, start_my);
   /// goal
-  unsigned int goal_mx;
-  unsigned int goal_my;
+  unsigned int goal_mx, goal_my;
   costmap_->worldToMap(goal_x_, goal_y_, goal_mx, goal_my);
-  ROS_DEBUG("Update Goal Point %f %f to %d %d", goal_x_, goal_y_, goal_mx, goal_my);
-  dstar_planner_->updateGoal(goal_mx, goal_my);
+  // OPTIMIZATION 1: Only call updateGoal if it actually changed!
+  // updateGoal() wipes the whole memory, so we must avoid it if possible.
+  static unsigned int last_goal_mx = -1, last_goal_my = -1;
+  if (goal_mx != last_goal_mx || goal_my != last_goal_my) {
+    ROS_DEBUG("Goal changed. Updating D* goal!");
+    ROS_DEBUG("Update Goal Point %f %f to %d %d", goal_x_, goal_y_, goal_mx, goal_my);  
+    dstar_planner_->updateGoal(goal_mx, goal_my);
+    last_goal_mx = goal_mx;
+    last_goal_my = goal_my;
+  }
 
   /// 1.Update Planner costs
-  int nx_cells, ny_cells;
-  nx_cells = costmap_->getSizeInCellsX();
-  ny_cells = costmap_->getSizeInCellsY();
+  int nx_cells = costmap_->getSizeInCellsX();
+  int ny_cells = costmap_->getSizeInCellsY();
   ROS_DEBUG("Update cell costs");
 
   unsigned char* grid = costmap_->getCharMap();
-  for (int x = 0; x < (int)costmap_->getSizeInCellsX(); x++)
+  
+  // OPTIMIZATION 2: Only call updateCell if the cost changed
+  for (int x = 0; x < nx_cells; x++)
   {
-    for (int y = 0; y < (int)costmap_->getSizeInCellsY(); y++)
+    for (int y = 0; y < ny_cells; y++)
     {
       int index = costmap_->getIndex(x, y);
+      double cm_cost = (double)grid[index];
+      double cost_to_set;
 
-      double c = (double)grid[index];
-
-      if (c >= COST_POSSIBLY_CIRCUMSCRIBED)
-        dstar_planner_->updateCell(x, y, -1);
-      else if (c == costmap_2d::FREE_SPACE)
-      {
-        dstar_planner_->updateCell(x, y, 1);
-      }
+      if (cm_cost >= COST_POSSIBLY_CIRCUMSCRIBED)
+        cost_to_set = -1;
+      else if (cm_cost == costmap_2d::FREE_SPACE)
+        cost_to_set = 1;
       else
-      {
-        dstar_planner_->updateCell(x, y, c);
+        cost_to_set = cm_cost;
+      
+      // Check current D* cost before updating
+      double dstar_cost = dstar_planner_->getCellCost(x, y);
+
+      // Use a small epsilon to compare doubles
+      if (fabs(dstar_cost - cost_to_set) > 0.00001) {
+  	// ROS_DEBUG("Cell cost changed, update cell!");
+      	dstar_planner_->updateCell(x, y, cost_to_set);
       }
     }
   }
@@ -673,16 +684,14 @@ void SrlDstarLite::initialize(std::string name, costmap_2d::Costmap2DROS* costma
 
     ROS_INFO("SrlDstarLite ŝtart initializing");
 
-    listener = new tf::TransformListener();
+    costmap_ros_ = costmap_ros;
 
-  costmap_ros_ = costmap_ros;
+    costmap_ = costmap_ros_->getCostmap();
 
-  costmap_ = costmap_ros_->getCostmap();
-
-  // Use the costmap's global frame id instead of a hard-coded "map" string.
-  // This avoids lookupTransform errors when the running system's global
-  // TF frame is different (for example, "odom" or another namespace).
-  costmap_frame_ = costmap_ros_->getGlobalFrameID();
+    // Use the costmap's global frame id instead of a hard-coded "map" string.
+    // This avoids lookupTransform errors when the running system's global
+    // TF frame is different (for example, "odom" or another namespace).
+    costmap_frame_ = costmap_ros_->getGlobalFrameID();
 
     try
     {
@@ -692,9 +701,13 @@ void SrlDstarLite::initialize(std::string name, costmap_2d::Costmap2DROS* costma
       if ((int)(footprint_spec_.size()) > 0)
         ROS_INFO("footprint_spec_ loaded with %d elements", (int)footprint_spec_.size());
 
+      listener_ = new tf::TransformListener();
+      
       world_model_ = new CostmapModel(*costmap_);
-
-      dstar_planner_ = new Dstar();
+      
+      int nx = costmap_->getSizeInCellsX();
+      int ny = costmap_->getSizeInCellsY();
+      dstar_planner_ = new Dstar(nx, ny);
 
       dstar_planner_->init(0, 0, 10, 10); // First initialization
 

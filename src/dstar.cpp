@@ -32,7 +32,7 @@
  * --------------------------
  * Constructor sets constants.
  */
-Dstar::Dstar()
+Dstar::Dstar(int map_width, int map_height): map_width(map_width), map_height(map_height)
 {
 
   maxSteps = 80000; // node expansions before we give up
@@ -44,7 +44,7 @@ Dstar::Dstar()
  * Returns the key hash code for the state u, this is used to compare
  * a state that have been updated
  */
-float Dstar::keyHashCode(state u) { return (float)(u.k.first + 1193 * u.k.second); }
+// float Dstar::keyHashCode(state u) { return (float)(u.k.first + 1193 * u.k.second); }
 
 /* bool Dstar::isValid(state u)
  * --------------------------
@@ -55,11 +55,14 @@ bool Dstar::isValid(state u)
 {
 
   ds_oh::iterator cur = openHash.find(u);
-  if (cur == openHash.end())
-    return false;
-  if (!close(keyHashCode(u), cur->second))
-    return false;
-  return true;
+  if (cur == openHash.end()) return false;
+  return (close(u.k.first, cur->second.first) && close(u.k.second, cur->second.second));
+}
+
+double Dstar::getCellCost(int x, int y) {
+  state u; u.x = x; u.y = y;
+  if (cellHash.find(u) == cellHash.end()) return C1;
+  return cellHash[u].cost;
 }
 
 /* void Dstar::getPath()
@@ -105,15 +108,16 @@ void Dstar::init(int sX, int sY, int gX, int gY)
   s_goal.y = gY;
 
   cellInfo tmp;
-  tmp.g = tmp.rhs = 0;
+  tmp.g = INFINITY;
+  tmp.rhs = 0;
   tmp.cost = C1;
 
   cellHash[s_goal] = tmp;
+  insert(s_goal);
 
-  tmp.g = tmp.rhs = heuristic(s_start, s_goal);
+  tmp.g = tmp.rhs = INFINITY;
   tmp.cost = C1;
   cellHash[s_start] = tmp;
-  s_start = calculateKey(s_start);
 
   s_last = s_start;
 }
@@ -129,7 +133,7 @@ void Dstar::makeNewCell(state u)
     return;
 
   cellInfo tmp;
-  tmp.g = tmp.rhs = heuristic(u, s_goal);
+  tmp.g = tmp.rhs = INFINITY;
   tmp.cost = C1;
   cellHash[u] = tmp;
 }
@@ -141,8 +145,7 @@ void Dstar::makeNewCell(state u)
 double Dstar::getG(state u)
 {
 
-  if (cellHash.find(u) == cellHash.end())
-    return heuristic(u, s_goal);
+  if (cellHash.find(u) == cellHash.end()) return INFINITY;
   return cellHash[u].g;
 }
 
@@ -156,8 +159,7 @@ double Dstar::getRHS(state u)
   if (u == s_goal)
     return 0;
 
-  if (cellHash.find(u) == cellHash.end())
-    return heuristic(u, s_goal);
+  if (cellHash.find(u) == cellHash.end()) return INFINITY;
   return cellHash[u].rhs;
 }
 
@@ -239,6 +241,7 @@ int Dstar::computeShortestPath()
     {
       if (openList.empty())
         return 1;
+
       u = openList.top();
       openList.pop();
 
@@ -329,20 +332,28 @@ void Dstar::updateVertex(state u)
  */
 void Dstar::insert(state u)
 {
-
-  ds_oh::iterator cur;
-  float csum;
-
+  
   u = calculateKey(u);
-  cur = openHash.find(u);
-  csum = keyHashCode(u);
+  ds_oh::iterator cur = openHash.find(u);
+
   // return if cell is already in list. TODO: this should be
   // uncommented except it introduces a bug, I suspect that there is a
   // bug somewhere else and having duplicates in the openList queue
   // hides the problem...
   // if ((cur != openHash.end()) && (close(csum,cur->second))) return;
 
-  openHash[u] = csum;
+  // OPTIMIZATION: If the node is already tracked with the exact same key, do nothing
+  if (cur != openHash.end()) {
+    if (close(u.k.first, cur->second.first) && close(u.k.second, cur->second.second)) {
+      return;
+    }
+    // Lazy update: update the key in the map. The old node in the priority queue
+    // is now invalid and will be skipped by isValid() when popped.
+    cur->second = u.k;
+  } else {
+    openHash[u] = u.k;
+  }
+
   openList.push(u);
 }
 
@@ -351,14 +362,14 @@ void Dstar::insert(state u)
  * Removes state u from openHash. The state is removed from the
  * openList lazilily (in replan) to save computation.
  */
-void Dstar::remove(state u)
-{
-
-  ds_oh::iterator cur = openHash.find(u);
-  if (cur == openHash.end())
-    return;
-  openHash.erase(cur);
-}
+// void Dstar::remove(state u)
+// {
+// 
+//   ds_oh::iterator cur = openHash.find(u);
+//   if (cur == openHash.end())
+//     return;
+//   openHash.erase(cur);
+// }
 
 /* double Dstar::trueDist(state a, state b)
  * --------------------------
@@ -412,6 +423,7 @@ double Dstar::cost(state a, state b)
 
   if (cellHash.count(a) == 0)
     return scale * C1;
+
   return scale * cellHash[a].cost;
 }
 /* void Dstar::updateCell(int x, int y, double val)
@@ -426,13 +438,21 @@ void Dstar::updateCell(int x, int y, double val)
   u.x = x;
   u.y = y;
 
-  if ((u == s_start) || (u == s_goal))
+  //if ((u == s_start) || (u == s_goal))
+  if (u == s_start)  
     return;
 
   makeNewCell(u);
   cellHash[u].cost = val;
 
   updateVertex(u);
+
+  // update neighbors
+  list<state> neighbors;
+  getPred(u, neighbors);
+  for (state n : neighbors) {
+      updateVertex(n);
+  }
 }
 
 /* void Dstar::getSucc(state u,list<state> &s)
@@ -443,30 +463,23 @@ void Dstar::updateCell(int x, int y, double val)
  */
 void Dstar::getSucc(state u, list< state >& s)
 {
-
   s.clear();
   u.k.first = -1;
   u.k.second = -1;
 
   if (occupied(u))
     return;
+  
+  for(int i=0; i<8; i++) {
+    u.x += dx[i];
+    u.y += dy[i];
 
-  u.x += 1;
-  s.push_front(u);
-  u.y += 1;
-  s.push_front(u);
-  u.x -= 1;
-  s.push_front(u);
-  u.x -= 1;
-  s.push_front(u);
-  u.y -= 1;
-  s.push_front(u);
-  u.y -= 1;
-  s.push_front(u);
-  u.x += 1;
-  s.push_front(u);
-  u.x += 1;
-  s.push_front(u);
+    // Only push if inside map
+    if(u.x >= 0 && u.x < map_width && u.y >= 0 && u.y < map_height) {
+      // if (!occupied(u))
+      	s.push_front(u);
+    }
+  }
 }
 
 /* void Dstar::getPred(state u,list<state> &s)
@@ -483,24 +496,20 @@ void Dstar::getPred(state u, list< state >& s)
   u.k.first = -1;
   u.k.second = -1;
 
-  state ua, ub;
-  // u.x += 1;
-  // if (!occupied(u)) s.push_front(u);
-  // u.y += 1; // TODO
-  // if (!occupied(u)) s.push_front(u);
-  // u.x -= 1;
-  // if (!occupied(u)) s.push_front(u);
-  // u.x -= 1; // TODO
-  // if (!occupied(u)) s.push_front(u);
-  // u.y -= 1;
-  // if (!occupied(u)) s.push_front(u);
-  // u.y -= 1; // TODO
-  // if (!occupied(u)) s.push_front(u);
-  // u.x += 1;
-  // if (!occupied(u)) s.push_front(u);
-  // u.x += 1; // TODO
-  // if (!occupied(u)) s.push_front(u);
+  // state ua, ub;
+  for(int i=0; i<8; i++) {
+      u.x += dx[i];
+      u.y += dy[i];
 
+      // BOUNDS CHECK + OCCUPANCY CHECK
+      if(u.x >= 0 && u.x < map_width && u.y >= 0 && u.y < map_height) {
+          if (!occupied(u)) {
+              s.push_front(u);
+          }
+      }
+  }
+
+  /*
   u.x += 1;
   if (!occupied(u))
     s.push_front(u);
@@ -548,6 +557,7 @@ void Dstar::getPred(state u, list< state >& s)
   ub.y = u.y;
   if (!occupied(u) && !occupied(ua) && !occupied(ub))
     s.push_front(u);
+  */
 }
 
 /* void Dstar::updateStart(int x, int y)
@@ -607,16 +617,17 @@ void Dstar::updateGoal(int x, int y)
   s_goal.y = y;
 
   cellInfo tmp;
-  tmp.g = tmp.rhs = 0;
+  tmp.g = INFINITY;
+  tmp.rhs = 0;
   tmp.cost = C1;
 
   cellHash[s_goal] = tmp;
 
-  tmp.g = tmp.rhs = heuristic(s_start, s_goal);
+  tmp.g = tmp.rhs = INFINITY;
   tmp.cost = C1;
   cellHash[s_start] = tmp;
-  s_start = calculateKey(s_start);
 
+  insert(s_goal);
   s_last = s_start;
 
   for (kk = toAdd.begin(); kk != toAdd.end(); kk++)
@@ -643,6 +654,7 @@ bool Dstar::replan()
   // printf("res: %d ols: %d ohs: %d tk: [%f %f] sk: [%f %f] sgr:
   // (%f,%f)\n",res,openList.size(),openHash.size(),openList.top().k.first,openList.top().k.second, s_start.k.first,
   // s_start.k.second,getRHS(s_start),getG(s_start));
+
   if (res < 0)
   {
     fprintf(stderr, "NO PATH TO GOAL\n");
@@ -659,6 +671,7 @@ bool Dstar::replan()
     return false;
   }
 
+  int steps = 0;
   while (cur != s_goal)
   {
 
@@ -699,8 +712,23 @@ bool Dstar::replan()
         smin = *i;
       }
     }
+
+    // If no valid neighbor was found, we are stuck.
+    // Do NOT proceed with garbage coordinates.
+    if (std::isinf(cmin)) {
+        fprintf(stderr, "NO PATH TO GOAL (All neighbors blocked or infinite cost)\n");
+        return false;
+    }
+
+    // --- DEBUG: Print CHOSEN NEXT position ---
+    // This lets you see where the robot decided to go next.
+    // If you see A -> B, then B -> A, you have proof of the loop.
+    if (steps >= 20000 && steps < 20010) { // Only print if the path is getting suspiciously long
+        fprintf(stderr, "   -> Choosing neighbor (%d, %d) with cost %.2f\n", smin.x, smin.y, cmin);
+    }
     n.clear();
     cur = smin;
+    steps++;
   }
   path.push_back(s_goal);
   return true;

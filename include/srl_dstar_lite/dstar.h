@@ -20,14 +20,14 @@
 #ifndef DSTAR_H
 #define DSTAR_H
 
-#include <ext/hash_map>
+#include <unordered_map>
 #include <list>
 #include <math.h>
 #include <queue>
 #include <stack>
 
 using namespace std;
-using namespace __gnu_cxx;
+// using namespace __gnu_cxx;
 
 class state
 {
@@ -89,14 +89,14 @@ public:
 };
 
 typedef priority_queue< state, vector< state >, greater< state > > ds_pq;
-typedef hash_map< state, cellInfo, state_hash, equal_to< state > > ds_ch;
-typedef hash_map< state, float, state_hash, equal_to< state > > ds_oh;
+typedef unordered_map< state, cellInfo, state_hash > ds_ch;
+typedef unordered_map< state, pair<double, double>, state_hash > ds_oh;
 
 class Dstar
 {
 
 public:
-  Dstar();
+  Dstar(int map_width, int map_height);
   void init(int sX, int sY, int gX, int gY);
   void updateCell(int x, int y, double val);
   void updateStart(int x, int y);
@@ -106,6 +106,8 @@ public:
   void drawCell(state s, float z);
 
   list< state > getPath();
+
+  double getCellCost(int x, int y);
 
 private:
   list< state > path;
@@ -129,7 +131,7 @@ private:
   int computeShortestPath();
   void updateVertex(state u);
   void insert(state u);
-  void remove(state u);
+  // void remove(state u);
   double trueDist(state a, state b);
   double heuristic(state a, state b);
   state calculateKey(state u);
@@ -138,7 +140,11 @@ private:
   double cost(state a, state b);
   bool occupied(state u);
   bool isValid(state u);
-  float keyHashCode(state u);
+  // float keyHashCode(state u);
+  int map_width;
+  int map_height;
+  int dx[8] = {1, 0, -1, -1, 0, 0, 1, 1};
+  int dy[8] = {0, 1, 0, 0, -1, -1, 0, 0};
 };
 
 #endif

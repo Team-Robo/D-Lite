@@ -105,6 +105,13 @@ public:
     initialize(name, costmap_ros);
   }
 
+  ~SrlDstarLite() {
+    if (dstar_planner_) delete dstar_planner_;
+    if (world_model_) delete world_model_;
+    if (spline_smoother_) delete spline_smoother_;
+    if (listener_) delete listener_;
+  }
+
   /**
   * @brief Initialize the ros handle
   * @param name, Ros NodeHandle name
@@ -260,6 +267,8 @@ public:
   Dstar* dstar_planner_; ///<  Dstar planner
 
   PathSplineSmoother* spline_smoother_;
+  
+  tf::TransformListener* listener_;
 
   bool SMOOTHING_ON_;
 
