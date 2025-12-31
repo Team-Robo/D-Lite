@@ -20,7 +20,7 @@
 #ifndef DSTAR_H
 #define DSTAR_H
 
-#include <unordered_map>
+#include <vector>
 #include <list>
 #include <math.h>
 #include <queue>
@@ -69,10 +69,10 @@ public:
   }
 };
 
-struct ipoint2
-{
-  int x, y;
-};
+//struct ipoint2
+//{
+//  int x, y;
+//};
 
 struct cellInfo
 {
@@ -80,17 +80,20 @@ struct cellInfo
   double g;
   double rhs;
   double cost;
+
+  pair<double, double> open_key;
+  bool in_open_list;
 };
 
-class state_hash
-{
-public:
-  size_t operator()(const state& s) const { return s.x + 34245 * s.y; }
-};
+//class state_hash
+//{
+//public:
+//  size_t operator()(const state& s) const { return s.x + 34245 * s.y; }
+//};
 
 typedef priority_queue< state, vector< state >, greater< state > > ds_pq;
-typedef unordered_map< state, cellInfo, state_hash > ds_ch;
-typedef unordered_map< state, pair<double, double>, state_hash > ds_oh;
+//typedef unordered_map< state, cellInfo, state_hash > ds_ch;
+//typedef unordered_map< state, pair<double, double>, state_hash > ds_oh;
 
 class Dstar
 {
@@ -110,6 +113,11 @@ public:
   double getCellCost(int x, int y);
 
 private:
+  std::vector<cellInfo> cellArray;
+  // Index helper
+  inline int toIndex(int x, int y) { return y * map_width + x; }
+  inline int toIndex(state s) { return s.y * map_width + s.x; }
+
   list< state > path;
 
   double C1;
@@ -118,11 +126,11 @@ private:
   int maxSteps;
 
   ds_pq openList;
-  ds_ch cellHash;
-  ds_oh openHash;
+  //ds_ch cellHash;
+  //ds_oh openHash;
 
   bool close(double x, double y);
-  void makeNewCell(state u);
+  //void makeNewCell(state u);
   double getG(state u);
   double getRHS(state u);
   void setG(state u, double g);

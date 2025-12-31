@@ -19,6 +19,7 @@
 
 #include <srl_dstar_lite/dstar.h>
 #include <stdio.h>
+#include <limits>
 
 #ifdef USE_OPEN_GL
 #ifdef MACOS
@@ -37,6 +38,17 @@ Dstar::Dstar(int map_width, int map_height): map_width(map_width), map_height(ma
 
   maxSteps = 80000; // node expansions before we give up
   C1 = 1;           // cost of an unseen cell
+
+  int total_cells = map_width * map_height;
+  cellArray.resize(total_cells);
+
+  // Initialize defaults
+  for(int i=0; i<total_cells; i++) {
+      cellArray[i].g = INFINITY;
+      cellArray[i].rhs = INFINITY;
+      cellArray[i].cost = C1; // Default traversal cost
+      cellArray[i].in_open_list = false;
+  }
 }
 
 /* float Dstar::keyHashCode(state u)
@@ -53,16 +65,21 @@ Dstar::Dstar(int map_width, int map_height): map_width(map_width), map_height(ma
  */
 bool Dstar::isValid(state u)
 {
-
-  ds_oh::iterator cur = openHash.find(u);
-  if (cur == openHash.end()) return false;
-  return (close(u.k.first, cur->second.first) && close(u.k.second, cur->second.second));
+  int idx =toIndex(u);
+  if (idx < 0 || idx >= (int)cellArray.size()) return false;
+  
+  if (!cellArray[idx].in_open_list) return false;
+  
+  // Lazy Removal check:
+  // If the node in the PQ has a different key than the current 'real' key, it's old.
+  return close(u.k.first, cellArray[idx].open_key.first) && 
+         close(u.k.second, cellArray[idx].open_key.second);
 }
 
 double Dstar::getCellCost(int x, int y) {
-  state u; u.x = x; u.y = y;
-  if (cellHash.find(u) == cellHash.end()) return C1;
-  return cellHash[u].cost;
+  int idx = toIndex(x, y);
+  if (idx < 0 || idx >= (int)cellArray.size()) return INFINITY;
+  return cellArray[idx].cost;
 }
 
 /* void Dstar::getPath()
@@ -78,12 +95,9 @@ list< state > Dstar::getPath() { return path; }
  */
 bool Dstar::occupied(state u)
 {
-
-  ds_ch::iterator cur = cellHash.find(u);
-
-  if (cur == cellHash.end())
-    return false;
-  return (cur->second.cost < 0);
+  int idx = toIndex(u);
+  if (idx < 0 || idx >= (int)cellArray.size()) return true; // Out of bounds is occupied
+  return (cellArray[idx].cost < 0);
 }
 
 /* void Dstar::init(int sX, int sY, int gX, int gY)
@@ -93,10 +107,7 @@ bool Dstar::occupied(state u)
  */
 void Dstar::init(int sX, int sY, int gX, int gY)
 {
-
-  cellHash.clear();
   path.clear();
-  openHash.clear();
   while (!openList.empty())
     openList.pop();
 
@@ -107,18 +118,21 @@ void Dstar::init(int sX, int sY, int gX, int gY)
   s_goal.x = gX;
   s_goal.y = gY;
 
-  cellInfo tmp;
-  tmp.g = INFINITY;
-  tmp.rhs = 0;
-  tmp.cost = C1;
+  // Reset Grid
+  int total = map_width * map_height;
+  for(int i=0; i<total; i++) {
+      cellArray[i].g = INFINITY;
+      cellArray[i].rhs = INFINITY;
+      cellArray[i].in_open_list = false;
+      // Note: We usually KEEP the costs, don't reset .cost here!
+  }
 
-  cellHash[s_goal] = tmp;
+  // Set Goal
+  int goal_idx = toIndex(s_goal);
+  cellArray[goal_idx].rhs = 0;
   insert(s_goal);
 
-  tmp.g = tmp.rhs = INFINITY;
-  tmp.cost = C1;
-  cellHash[s_start] = tmp;
-
+  // Set Start
   s_last = s_start;
 }
 
@@ -126,17 +140,17 @@ void Dstar::init(int sX, int sY, int gX, int gY)
  * --------------------------
  * Checks if a cell is in the hash table, if not it adds it in.
  */
-void Dstar::makeNewCell(state u)
-{
+//void Dstar::makeNewCell(state u)
+//{
 
-  if (cellHash.find(u) != cellHash.end())
-    return;
+  //if (cellHash.find(u) != cellHash.end())
+    //return;
 
-  cellInfo tmp;
-  tmp.g = tmp.rhs = INFINITY;
-  tmp.cost = C1;
-  cellHash[u] = tmp;
-}
+  //cellInfo tmp;
+  //tmp.g = tmp.rhs = INFINITY;
+  //tmp.cost = C1;
+  //cellHash[u] = tmp;
+//}
 
 /* double Dstar::getG(state u)
  * --------------------------
@@ -144,9 +158,9 @@ void Dstar::makeNewCell(state u)
  */
 double Dstar::getG(state u)
 {
-
-  if (cellHash.find(u) == cellHash.end()) return INFINITY;
-  return cellHash[u].g;
+  int idx = toIndex(u);
+  if (idx < 0 || idx >= (int)cellArray.size()) return INFINITY;
+  return cellArray[idx].g;
 }
 
 /* double Dstar::getRHS(state u)
@@ -155,12 +169,10 @@ double Dstar::getG(state u)
  */
 double Dstar::getRHS(state u)
 {
-
-  if (u == s_goal)
-    return 0;
-
-  if (cellHash.find(u) == cellHash.end()) return INFINITY;
-  return cellHash[u].rhs;
+  if (u == s_goal) return 0;
+  int idx = toIndex(u);
+  if (idx < 0 || idx >= (int)cellArray.size()) return INFINITY;
+  return cellArray[idx].rhs;  
 }
 
 /* void Dstar::setG(state u, double g)
@@ -169,9 +181,8 @@ double Dstar::getRHS(state u)
  */
 void Dstar::setG(state u, double g)
 {
-
-  makeNewCell(u);
-  cellHash[u].g = g;
+  int idx = toIndex(u);
+  cellArray[idx].g = g;
 }
 
 /* void Dstar::setRHS(state u, double rhs)
@@ -180,9 +191,8 @@ void Dstar::setG(state u, double g)
  */
 double Dstar::setRHS(state u, double rhs)
 {
-
-  makeNewCell(u);
-  cellHash[u].rhs = rhs;
+  int idx = toIndex(u);
+  cellArray[idx].rhs = rhs;
 }
 
 /* double Dstar::eightCondist(state a, state b)
@@ -251,9 +261,10 @@ int Dstar::computeShortestPath()
         return 2;
       break;
     }
-
-    ds_oh::iterator cur = openHash.find(u);
-    openHash.erase(cur);
+    
+    // Remove from "Open Set" tracking
+    int idx = toIndex(u);
+    cellArray[idx].in_open_list = false;
 
     state k_old = u;
 
@@ -334,25 +345,10 @@ void Dstar::insert(state u)
 {
   
   u = calculateKey(u);
-  ds_oh::iterator cur = openHash.find(u);
-
-  // return if cell is already in list. TODO: this should be
-  // uncommented except it introduces a bug, I suspect that there is a
-  // bug somewhere else and having duplicates in the openList queue
-  // hides the problem...
-  // if ((cur != openHash.end()) && (close(csum,cur->second))) return;
-
-  // OPTIMIZATION: If the node is already tracked with the exact same key, do nothing
-  if (cur != openHash.end()) {
-    if (close(u.k.first, cur->second.first) && close(u.k.second, cur->second.second)) {
-      return;
-    }
-    // Lazy update: update the key in the map. The old node in the priority queue
-    // is now invalid and will be skipped by isValid() when popped.
-    cur->second = u.k;
-  } else {
-    openHash[u] = u.k;
-  }
+  int idx = toIndex(u);
+  
+  cellArray[idx].open_key = u.k;
+  cellArray[idx].in_open_list = true;
 
   openList.push(u);
 }
@@ -420,39 +416,36 @@ double Dstar::cost(state a, state b)
 
   if (xd + yd > 1)
     scale = M_SQRT2;
+  
+  int idx = toIndex(a);
+  double cell_cost = cellArray[idx].cost;
 
-  if (cellHash.count(a) == 0)
-    return scale * C1;
-
-  return scale * cellHash[a].cost;
+  if (cell_cost < 0) return INFINITY; // Lethal check
+  return scale * cell_cost;
 }
+
 /* void Dstar::updateCell(int x, int y, double val)
  * --------------------------
  * As per [S. Koenig, 2002]
  */
 void Dstar::updateCell(int x, int y, double val)
 {
+  int idx = toIndex(x, y);
+  if (idx < 0 || idx >= (int)cellArray.size()) return;
 
-  state u;
-
-  u.x = x;
-  u.y = y;
-
+  state u; u.x = x; u.y = y;
   //if ((u == s_start) || (u == s_goal))
-  if (u == s_start)  
+  if (u == s_start) 
     return;
 
-  makeNewCell(u);
-  cellHash[u].cost = val;
-
+  cellArray[idx].cost = val;
+  
   updateVertex(u);
-
-  // update neighbors
+  
+  // Update neighbors
   list<state> neighbors;
   getPred(u, neighbors);
-  for (state n : neighbors) {
-      updateVertex(n);
-  }
+  for (state n : neighbors) updateVertex(n);
 }
 
 /* void Dstar::getSucc(state u,list<state> &s)
@@ -464,20 +457,19 @@ void Dstar::updateCell(int x, int y, double val)
 void Dstar::getSucc(state u, list< state >& s)
 {
   s.clear();
-  u.k.first = -1;
-  u.k.second = -1;
+  u.k = {-1,-1};
 
-  if (occupied(u))
-    return;
-  
+  // Occupancy check for the CENTER node
+  if (occupied(u)) return;
+
   for(int i=0; i<8; i++) {
     u.x += dx[i];
     u.y += dy[i];
 
-    // Only push if inside map
+    // Bounds Check
     if(u.x >= 0 && u.x < map_width && u.y >= 0 && u.y < map_height) {
-      // if (!occupied(u))
-      	s.push_front(u);
+      // if (!occupied(u)) 
+        s.push_front(u);
     }
   }
 }
@@ -491,10 +483,8 @@ void Dstar::getSucc(state u, list< state >& s)
  */
 void Dstar::getPred(state u, list< state >& s)
 {
-
   s.clear();
-  u.k.first = -1;
-  u.k.second = -1;
+  u.k = {-1, -1};
 
   // state ua, ub;
   for(int i=0; i<8; i++) {
@@ -588,6 +578,18 @@ void Dstar::updateStart(int x, int y)
 void Dstar::updateGoal(int x, int y)
 {
 
+  // Moving goal in D* Lite is expensive because waves propagate FROM goal.
+  // We must re-init if goal jumps. 
+  // Original code saved obstacles and re-inited.
+  
+  // Simplest valid approach for array:
+  init(s_start.x, s_start.y, x, y);
+  
+  // Note: If you want to keep obstacle memory, you don't need to do anything extra
+  // because 'cellArray' persists costs! init() only resets g and rhs.
+  // So this is actually faster than the original implementation!
+
+  /*
   list< pair< ipoint2, double > > toAdd;
   pair< ipoint2, double > tp;
 
@@ -634,6 +636,7 @@ void Dstar::updateGoal(int x, int y)
   {
     updateCell(kk->first.x, kk->first.y, kk->second);
   }
+  */
 }
 
 /* bool Dstar::replan()
